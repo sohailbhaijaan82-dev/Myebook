@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>Neon Runner</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    body {
+      background: #0d0d1a;
+      color: #fff;
+      font-family: system-ui, -apple-system, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100vh;
+      overflow: hidden;
+      touch-action: manipulation;
+    }
+    canvas {
+      background: linear-gradient(180deg, #11112b 0%, #1a1a3e 100%);
+      border: 2px solid #00f5d4;
+      border-radius: 12px;
+      box-shadow: 0 0 25px rgba(0, 245, 212, 0.25);
+      max-width: 95vw;
+      max-height: 75vh;
+    }
+    .hud {
+      width: 95vw;
+      max-width: 600px;
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 10px;
+      font-size: 18px;
+      font-weight: bold;
+      letter-spacing: 1px;
+    }
+    .hint {
+      margin-top: 12px;
+      font-size: 14px;
+      color: #8f9bb3;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="hud">
+    <div>SCORE: <span id="score">0</span></div>
+    <div>BEST: <span id="best">0</span></div>
+  </div>
+
+  <canvas id="game" width="600" height="320"></canvas>
+  <div class="hint">Tap screen or press SPACE to jump (Double Jump enabled)</div>
+
+  <script>
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+    const scoreEl = document.getElementById("score");
+    const bestEl = document.getElementById("best");
+
+    const GROUND_Y = 260;
+    let gameSpeed = 5;
+    let score = 0;
+    let bestScore = Number(localStorage.getItem("neon_runner_best") || 0);
+    let gameOver = false;
+    let frame = 0;
+
+    bestEl.textContent = bestScore;
+
+    const player = {
+      x: 70,
+      y: GROUND_Y - 36,
+      w: 36,
+      h: 36,
+      vy: 0,
+      gravity: 0.75,
+      jumpPower: -13,
+      jumpsLeft: 2,
+      color: "#00f5d4"
+    };
+
+    let obstacles = [];
+
+    function resetGame() {
+      obstacles = [];
+      score = 0;
+      gameSpeed = 5;
+      frame = 0;
+      gameOver = false;
+      player.y = GROUND_Y - player.h;
+      player.vy = 0;
+      player.jumpsLeft = 2;
+      scoreEl.textContent = "0";
+      loop();
+    }
+
+    function jump() {
+      if (gameOver) {
+        resetGame();
+        return;
+      }
+      if (player.jumpsLeft > 0) {
+        player.vy = player.jumpPower;
+        player.jumpsLeft--;
+      }
+    }
+
+    // Controls: Keyboard + Touch + Mouse
+    window.addEventListener("keydown", (e) => {
+      if (e.code === "Space" || e.code === "ArrowUp") {
+        e.preventDefault();
+        jump();
+      }
+    });
+    canvas.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      jump();
+    });
+
+    function spawnObstacle() {
+      const height = 28 + Math.random() * 34;
+      const width = 22 + Math.random() * 18;
+      obstacles.push({
+        x: canvas.width + 20,
+        y: GROUND_Y - height,
+        w: width,
+        h: height,
+        color: "#ff2a85"
+      });
+    }
+
+    function update() {
+      frame++;
+      score++;
+      if (frame % 10 === 0) {
+        scoreEl.textContent = Math.floor(score / 10);
+      }
+
+      // Gradually increase speed
+      if (frame % 300 === 0) {
+        gameSpeed += 0.4;
+      }
+
+      // Player physics
+      player.vy += player.gravity;
+      player.y += player.vy;
+
+      if (player.y + player.h >= GROUND_Y) {
+        player.y = GROUND_Y - player.h;
+        player.vy = 0;
+        player.jumpsLeft = 2;
+      }
+
+      // Spawn obstacles
+      if (frame % Math.max(45, Math.floor(95 - gameSpeed * 4)) === 0) {
+        spawnObstacle();
+      }
+
+      // Move obstacles & check collisions
+      for (let i = obstacles.length - 1; i >= 0; i--) {
+        const obs = obstacles[i];
+        obs.x -= gameSpeed;
+
+        // Collision check (with slight forgiveness margin)
+        const pad = 4;
+        if (
+          player.x + pad < obs.x + obs.w &&
+          player.x + player.w - pad > obs.x &&
+          player.y + pad < obs.y + obs.h &&
+          player.y + player.h - pad > obs.y
+        ) {
+          gameOver = true;
+          const finalScore = Math.floor(score / 10);
+          if (finalScore > bestScore) {
+            bestScore = finalScore;
+            localStorage.setItem("neon_runner_best", bestScore);
+            bestEl.textContent = bestScore;
+          }
+        }
+
+        if (obs.x + obs.w < 0) {
+          obstacles.splice(i, 1);
+        }
+      }
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Ground line
+      ctx.strokeStyle = "#00f5d4";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(0, GROUND_Y);
+      ctx.lineTo(canvas.width, GROUND_Y);
+      ctx.stroke();
+
+      // Player
+      ctx.fillStyle = player.color;
+      ctx.shadowBlur = 12;
+      ctx.shadowColor = player.color;
+      ctx.fillRect(player.x, player.y, player.w, player.h);
+
+      // Obstacles
+      ctx.shadowColor = "#ff2a85";
+      for (const obs of obstacles) {
+        ctx.fillStyle = obs.color;
+        ctx.fillRect(obs.x, obs.y, obs.w, obs.h);
+      }
+      ctx.shadowBlur = 0;
+
+      // Game Over overlay
+      if (gameOver) {
+        ctx.fillStyle = "rgba(13, 13, 26, 0.75)";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "bold 34px system-ui";
+        ctx.textAlign = "center";
+        ctx.fillText("GAME OVER", canvas.width / 2, canvas.height / 2 - 12);
+
+        ctx.fillStyle = "#00f5d4";
+        ctx.font = "18px system-ui";
+        ctx.fillText("Tap or press SPACE to play again", canvas.width / 2, canvas.height / 2 + 24);
+      }
+    }
+
+    function loop() {
+      update();
+      draw();
+      if (!gameOver) {
+        requestAnimationFrame(loop);
+      }
+    }
+
+    loop();
+  </script>
+</body>
+</html>
